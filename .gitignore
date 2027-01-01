@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+/models/
+/python/
+/dist/
+/build/
+*.log
+config.json
+mihome.json
+.DS_Store
+platform/win/ChineseSimplified.isl
+
+# local runtime and models (too big for git)
+runtime/
+models-bundle/
+dawnui_ref/
+*.tmp
+.github/workflows/

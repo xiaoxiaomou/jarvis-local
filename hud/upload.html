@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis · 上传到电脑</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#02050a;color:#dceff7;
+       font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .box{width:min(520px,calc(100vw - 32px));padding:24px;border:1px solid rgba(127,219,255,.3);border-radius:14px;background:rgba(4,12,18,.92)}
+  h1{margin:0 0 6px;font-weight:400;letter-spacing:.15em;font-size:18px}
+  p{color:#8fb3c2;font-size:13px;margin:0 0 14px}
+  input[type=file]{width:100%;margin:10px 0;color:#cfe6f2}
+  button{width:100%;padding:10px;border-radius:10px;border:0;background:#7fdbff;color:#041018;font-size:15px;font-weight:600}
+  pre{white-space:pre-wrap;color:#9fd7e8;font-size:12.5px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>JARVIS · 上传到电脑</h1>
+  <p>文件会存到电脑的 <code>~/.jarvis/uploads/</code>，然后在 Jarvis 里可以直接指它处理。</p>
+  <input type="file" id="f" multiple>
+  <button id="b" type="button">上传</button>
+  <pre id="o"></pre>
+</div>
+<script>
+document.getElementById('b').addEventListener('click', async () => {
+  const out = document.getElementById('o');
+  const files = [...document.getElementById('f').files];
+  if (!files.length) { out.textContent = '先选文件'; return; }
+  for (const f of files) {
+    out.textContent += f.name + ' 上传中…\n';
+    try {
+      const r = await fetch('/upload?name=' + encodeURIComponent(f.name), {method: 'POST', body: f,
+        headers: {'Content-Type': 'application/octet-stream'}});
+      out.textContent += f.name + ' → ' + (await r.text()) + '\n';
+    } catch (e) { out.textContent += f.name + ' 失败: ' + e + '\n'; }
+  }
+});
+</script>
+</body>
+</html>
