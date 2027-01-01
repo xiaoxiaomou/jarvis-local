@@ -71,6 +71,7 @@ function connectVoice() {
     else if (m.type === 'mic') { meterHeard.textContent = m.ok ? '' : m.text; meterHeard.classList.toggle('warn', !m.ok); }
     else if (m.type === 'agents') agentsUpdate(m);
     else if (m.type === 'llm') { if (m.name) window.JV_NAME = m.name === 'sir' ? '' : m.name; if (window.ONBOARD) ONBOARD.msg(m); }
+    else if (m.type === 'toast' || m.type === 'notice') { if (window.jarvisToast) jarvisToast(m.title || '贾维斯', m.text || m.body || '', m.kind || ''); }
   };
 }
 /* small live meter: shows the mic is picking up sound and how close it came to "Hey Jarvis" */

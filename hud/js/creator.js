@@ -102,12 +102,29 @@ function drawSmall(t) {
     c.globalAlpha = 1;
   });
   { const c = fit($('#wave')), w = c.canvas.width, h = c.canvas.height; c.clearRect(0, 0, w, h);
-    c.strokeStyle = `rgba(${SKC.line},.08)`; c.lineWidth = 1; for (let g = 1; g < 4; g++) { c.beginPath(); c.moveTo(0, h * g / 4); c.lineTo(w, h * g / 4); c.stroke(); }
-    c.strokeStyle = `rgba(${SKC.line},.06)`; for (let g = 1; g < 10; g++) { c.beginPath(); c.moveTo(w * g / 10, 0); c.lineTo(w * g / 10, h); c.stroke(); }
+    /* DawnUI · Equalizer: the wave lines are now a bar equalizer. Set: E27A3E (bright corners, base at bottom) */
     const fr = [1.0, 1.4, 2.2, 0.7][waveMode];
-    const wy = (u, L) => { const env = 0.35 + 0.65 * Math.sin(u * Math.PI); return h * 0.55 + env * h * 0.3 * Math.min(1.4, act) * (Math.sin(u * 7 * fr + t * (0.5 + L * 0.05) * act + L * 0.35) * 0.75 + 0.25 * Math.sin(u * 17 * fr - t * 0.8 + L)); };
-    { const gr = c.createLinearGradient(0, h * 0.3, 0, h); gr.addColorStop(0, `rgba(${SKC.pri},.16)`); gr.addColorStop(1, `rgba(${SKC.pri},0)`); c.beginPath(); for (let x = 0; x <= 120; x++) { const u = x / 120; x ? c.lineTo(u * w, wy(u, 0)) : c.moveTo(0, wy(0, 0)); } c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fillStyle = gr; c.fill(); }
-    for (let L = 0; L < 14; L++) { c.beginPath(); for (let x = 0; x <= 120; x++) { const u = x / 120; x ? c.lineTo(u * w, wy(u, L)) : c.moveTo(0, wy(0, L)); } c.strokeStyle = L === 0 ? `rgba(${SKC.hi},.9)` : L % 4 === 0 ? 'rgba(200,232,245,.45)' : `rgba(${SKC.pri},.18)`; c.lineWidth = DPR * (L === 0 ? 1.4 : 0.8); if (L === 0) { c.shadowColor = `rgb(${SKC.pri})`; c.shadowBlur = 6 * DPR; } c.stroke(); c.shadowBlur = 0; } }
+    const N = 34, cw = w / N, bw = Math.max(2 * DPR, cw * 0.56), rr = Math.min(bw / 2, 4 * DPR);
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      const env = 0.35 + 0.65 * Math.sin(u * Math.PI);
+      const s1 = Math.abs(Math.sin(u * 7 * fr + t * (0.9 + fr * 0.2) * act + i * 0.35));
+      const s2 = 0.55 + 0.45 * Math.sin(u * 17 * fr - t * 0.8 + i);
+      const v = Math.max(0.06, Math.min(1, env * (0.3 + 0.7 * s1 * s2) * (0.4 + 0.6 * Math.min(1.2, act))));
+      const bh = Math.max(3 * DPR, v * h * 0.92), x = i * cw + (cw - bw) / 2;
+      const gr = c.createLinearGradient(0, h, 0, h - bh);
+      gr.addColorStop(0, `rgba(${SKC.pri},.18)`);
+      gr.addColorStop(0.55, `rgba(${SKC.pri},.75)`);
+      gr.addColorStop(1, i % 4 === 0 ? `rgb(${SKC.hi})` : `rgb(${SKC.pri})`);
+      c.fillStyle = gr; c.globalAlpha = 0.55 + 0.45 * v;
+      c.beginPath(); c.moveTo(x, h); c.lineTo(x, h - bh + rr);
+      c.quadraticCurveTo(x, h - bh, x + rr, h - bh);
+      c.lineTo(x + bw - rr, h - bh); c.quadraticCurveTo(x + bw, h - bh, x + bw, h - bh + rr);
+      c.lineTo(x + bw, h); c.closePath(); c.fill();
+      c.globalAlpha = 1;
+      c.fillStyle = `rgba(${SKC.hi},.9)`; c.fillRect(x, h - bh, bw, Math.max(DPR, 1.3 * DPR));
+    }
+  }
   meterCvs.forEach((cv, i) => { const c = fit(cv), w = c.canvas.width, h = c.canvas.height; c.clearRect(0, 0, w, h);
     if (i === 0) { for (let j = 0; j < 7; j++) { c.fillStyle = `rgba(${SKC.soft},${0.35 + 0.35 * Math.abs(Math.sin(t * 0.7 * act + j))})`; c.fillRect(0, h * 0.25 + j * h * 0.11, w * 0.85, DPR); } return; }
     const N = 14; for (let j = 0; j < N; j++) { const v = 0.12 + 0.6 * Math.pow(Math.abs(Math.sin(t * (0.5 + i * 0.15) * act + j * 1.9 + i * 3)), 2) + (j === N - 2 ? 0.3 : 0); c.fillStyle = j === N - 2 ? `rgb(${SKC.ink})` : `rgba(${SKC.soft},.5)`; c.fillRect(j * w / N, h - Math.min(1, v) * h, DPR, Math.min(1, v) * h); } });
