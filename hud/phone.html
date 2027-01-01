@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050608">
+<title>JARVIS · 副屏表盘</title>
+<style>
+  :root{--bg:#050608;--gold:#e6c37a;--gold-2:#ffdf9e;--ink:#e8e2d4;--dim:#7c7668;--line:rgba(230,195,122,.22)}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:radial-gradient(120% 90% at 50% 0%,#101114 0%,#050608 55%);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px 22px calc(28px + env(safe-area-inset-bottom))}
+  .ring{position:relative;width:min(78vw,300px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+    border:1px solid var(--line);box-shadow:0 0 60px rgba(230,195,122,.08) inset,0 0 0 8px rgba(230,195,122,.04)}
+  .ring::before{content:"";position:absolute;inset:14px;border-radius:50%;border:1px dashed rgba(230,195,122,.14)}
+  #clock{font-size:min(19vw,74px);font-weight:200;letter-spacing:.06em;color:var(--gold-2);font-variant-numeric:tabular-nums;line-height:1}
+  #date{margin-top:6px;font-size:12px;letter-spacing:.3em;color:var(--dim)}
+  .state{font-size:12px;letter-spacing:.35em;color:var(--dim);text-transform:uppercase}
+  .state.on{color:var(--gold)}
+  .rows{width:100%;max-width:320px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cell{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.02)}
+  .cell i{display:block;font-style:normal;font-size:10px;letter-spacing:.24em;color:var(--dim);margin-bottom:6px}
+  .cell b{font-size:17px;font-weight:300;color:var(--ink)}
+  .say{width:100%;max-width:320px;min-height:44px;border-left:2px solid var(--gold);padding:2px 0 2px 12px;font-size:13px;line-height:1.5;color:#cfc8b8}
+  form{display:flex;gap:8px;width:100%;max-width:320px}
+  input{flex:1;min-width:0;background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--ink);
+    border-radius:999px;padding:12px 16px;font-size:14px;outline:none}
+  input::placeholder{color:var(--dim)}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:320px}
+  button{font:inherit;cursor:pointer;background:rgba(230,195,122,.07);border:1px solid var(--line);color:var(--gold);
+    border-radius:999px;padding:10px 16px;font-size:13px;letter-spacing:.06em;transition:background .2s,transform .1s}
+  button:active{transform:scale(.97);background:rgba(230,195,122,.16)}
+  .foot{font-size:11px;color:var(--dim);letter-spacing:.14em;text-align:center}
+  a{color:var(--gold)}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="ring"><div style="text-align:center"><div id="clock">--:--</div><div id="date"></div></div></div>
+  <div class="state" id="state">连接中…</div>
+  <div class="rows">
+    <div class="cell"><i>WEATHER</i><b id="wx">--</b></div>
+    <div class="cell"><i>CPU / MEM</i><b id="cpu">--</b></div>
+    <div class="cell"><i>SCHEDULE</i><b id="sched">--</b></div>
+    <div class="cell"><i>NET</i><b id="net">--</b></div>
+  </div>
+  <div class="say" id="say">说句话，或者点下面的按钮叫我。</div>
+  <form id="f"><input id="q" placeholder="给 Jarvis 打字…" autocomplete="off"><button type="submit">发</button></form>
+  <div class="btns">
+    <button id="bWake">叫醒</button>
+    <button id="bListen">暂停聆听</button>
+    <button id="bShot">截屏</button>
+    <button id="bSkin">换形态</button>
+  </div>
+  <div class="foot">JARVIS · 副屏表盘 · <a id="full" href="./?">完整界面</a></div>
+</div>
+<script>
+'use strict';
+const qs = new URLSearchParams(location.search);
+const TOKEN = qs.get('token') || '';
+const HOST = location.hostname || '127.0.0.1';
+let ws = null, state = 'idle';
+
+function tickClock() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  document.getElementById('clock').textContent = p(d.getHours()) + ':' + p(d.getMinutes());
+  const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+  document.getElementById('date').textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 · ' + wd;
+}
+tickClock(); setInterval(tickClock, 1000);
+
+function say(text) { if (text) document.getElementById('say').textContent = text; }
+function setState(s) {
+  state = s;
+  const el = document.getElementById('state');
+  el.textContent = ({ listening: '在听你说', thinking: '在想', speaking: '在说话', idle: '待命中' })[s] || s;
+  el.classList.toggle('on', s !== 'idle');
+}
+function rate(b) { return b > 1048576 ? (b / 1048576).toFixed(0) + 'MB' : (b / 1024).toFixed(0) + 'KB'; }
+
+function connect() {
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + HOST + ':8765/' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : '');
+  try { ws = new WebSocket(url); } catch (e) { return setTimeout(connect, 4000); }
+  ws.onopen = () => { document.getElementById('state').textContent = '已连接'; };
+  ws.onclose = () => { document.getElementById('state').textContent = '断开了，重连中…'; setTimeout(connect, 4000); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+    if (m.type === 'state') setState(m.state);
+    else if (m.type === 'jarvis') say((m.zh || m.text || '').slice(0, 160));
+    else if (m.type === 'you') say('你：' + (m.text || '').slice(0, 120));
+    else if (m.type === 'weather' && m.ok) document.getElementById('wx').textContent = (m.city || '').replace(/市$/, '') + ' ' + m.temp + '° ' + m.now;
+    else if (m.type === 'sys') {
+      document.getElementById('cpu').textContent = (m.cpu ?? '--') + '% / ' + (m.mem ?? '--') + '%';
+      document.getElementById('net').textContent = '↓' + rate(m.down || 0) + ' ↑' + rate(m.up || 0);
+    }
+    else if (m.type === 'schedule') {
+      const items = m.items || [];
+      document.getElementById('sched').textContent = items.length ? (items[0].title || items[0].text || '今天有安排') : '暂无';
+    }
+  };
+}
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+document.getElementById('f').addEventListener('submit', e => {
+  e.preventDefault();
+  const inp = document.getElementById('q'), text = inp.value.trim();
+  if (!text) return;
+  send({ type: 'text', text }); say('你：' + text); inp.value = '';
+});
+document.getElementById('bWake').onclick = () => send({ type: 'text', text: '你好，贾维斯' });
+document.getElementById('bListen').onclick = e => {
+  const on = !document.body.dataset.listening;
+  send({ type: 'listen', on });
+  document.body.dataset.listening = on ? '1' : '';
+  e.target.textContent = on ? '恢复聆听' : '暂停聆听';
+};
+document.getElementById('bShot').onclick = () => send({ type: 'text', text: '截个屏' });
+document.getElementById('bSkin').onclick = () => send({ type: 'text', text: '换个皮肤' });
+
+const full = document.getElementById('full');
+full.href = './' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : '');
+connect();
+</script>
+</body></html>
