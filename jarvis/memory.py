@@ -106,31 +106,49 @@ def _when(t):
     return datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
 
 
+def _g2(s):
+    s = "".join(ch for ch in s.lower() if not ch.isspace())
+    return {s[i:i + 2] for i in range(max(0, len(s) - 1))} or ({s} if s else set())
+
+
 def search(query="", date="", limit=14, **_):
-    """Lines from earlier conversations and past work that match the query (and/or fall on that date)."""
+    """Lines from earlier conversations and past work that match the query (and/or fall on that date).
+    Hybrid ranking: word hits (lexical) and character-bigram overlap (fuzzy), fused with RRF."""
     day = _resolve_date(date)
     days = [day] if day else None
     words, grams = _terms(query)
+    qg = _g2(query)
     hits = []
     for kind, folder in (("said", CONV), ("did", WORK)):
         for r in _rows(folder, days):
             text = (json.dumps(r.get("args", ""), ensure_ascii=False) + " " + json.dumps(r.get("result", ""), ensure_ascii=False)
                     if kind == "did" else r.get("en", "") + " " + r.get("zh", "")).lower()
             score = sum(2 for w in words if w in text) + sum(1 for g in grams if g in text)
-            if (words or grams) and not score:
+            tg = _g2(text[:4000])
+            sim = (len(qg & tg) / (len(qg) ** 0.5 * max(1, len(tg)) ** 0.5)) if qg and tg else 0.0
+            if (words or grams) and not score and sim < 0.12:
                 continue
-            hits.append((score, r["t"], kind, r))
+            hits.append({"lex": score, "sim": round(sim, 4), "t": r["t"], "kind": kind, "r": r})
     if not hits:
         return {"ok": True, "found": [], "note": "nothing in memory matches" + (f" on {day}" if day else "")}
-    hits.sort(key=lambda h: (h[0], h[1]), reverse=True)
-    best = sorted(hits[:limit] if (words or grams) else hits[-limit:], key=lambda h: h[1])
+    # reciprocal rank fusion of the two orderings (k = 60)
+    by_lex = sorted(hits, key=lambda h: (h["lex"], h["t"]), reverse=True)
+    by_sim = sorted(hits, key=lambda h: (h["sim"], h["t"]), reverse=True)
+    rank = {id(h): i + 1 for i, h in enumerate(by_lex)}
+    for i, h in enumerate(by_sim):
+        h["rrf"] = 1 / (60 + rank[id(h)]) + 1 / (60 + i + 1)
+    spec = bool(words or grams)
+    pool = sorted(hits, key=lambda h: h["rrf"], reverse=True)[:limit] if spec else hits[-limit:]
+    best = sorted(pool, key=lambda h: h["t"])
+    total_matches = len(hits)
     found = []
-    for _, t, kind, r in best:
+    for h in best:
+        t, kind, r = h["t"], h["kind"], h["r"]
         if kind == "said":
             found.append({"when": _when(t), "who": "user" if r["who"] == "you" else "Jarvis", "said": r["en"][:400]})
         else:
             found.append({"when": _when(t), "tool": r["tool"], "args": r.get("args"), "result": json.dumps(r.get("result"), ensure_ascii=False)[:400]})
-    return {"ok": True, "found": found, "total_matches": len(hits)}
+    return {"ok": True, "found": found, "total_matches": total_matches}
 
 
 def notes():

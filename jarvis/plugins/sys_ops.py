@@ -43,6 +43,20 @@ def _downloads():
     return Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Downloads"
 
 
+def _manifest(kind, rows):
+    """Keep a record of what a file-making tool did so it can be undone (权限分级: 可逆操作留备份)."""
+    try:
+        import json, time
+        d = Path.home() / ".jarvis" / "backups"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        f.write_text(json.dumps({"kind": kind, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows},
+                                ensure_ascii=False, indent=1), encoding="utf-8")
+        return f
+    except Exception:
+        return None
+
+
 def organize_files(folder="", confirm=False):
     root = Path(folder).expanduser() if folder else _downloads()
     if not root.is_dir():
@@ -64,6 +78,7 @@ def organize_files(folder="", confirm=False):
                 "files": [f"{c}/{p.name}" for p, c in plan[:15]],
                 "message": "nothing moved yet; show the user this plan and call again with confirm=true"}
     moved = 0
+    done = []
     for p, cat in plan:
         try:
             d = root / cat
@@ -75,9 +90,12 @@ def organize_files(folder="", confirm=False):
                 i += 1
             shutil.move(str(p), str(target))
             moved += 1
+            done.append({"from": str(p), "to": str(target)})
         except Exception:
             continue
-    return {"ok": True, "folder": str(root), "moved": moved, "counts": counts}
+    mf = _manifest("organize", done)
+    return {"ok": True, "folder": str(root), "moved": moved, "counts": counts,
+            "backup": str(mf) if mf else ""}
 
 
 def find_files(query="", folder="", limit=20):
@@ -152,6 +170,30 @@ def jarvis_startup(action="status"):
     return {"ok": True, "enabled": f.exists(), "path": str(f)}
 
 
+def undo_organize(backup=""):
+    """Move the files back where organize_files took them from (uses the newest manifest if none is given)."""
+    import json
+    d = Path.home() / ".jarvis" / "backups"
+    if not backup:
+        files = sorted(d.glob("organize-*.json"), key=lambda x: x.stat().st_mtime, reverse=True)
+        if not files:
+            return {"ok": False, "error": "no organize backup found"}
+        backup = str(files[0])
+    try:
+        rows = json.loads(Path(backup).read_text(encoding="utf-8")).get("rows", [])
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    back = 0
+    for r in rows:
+        try:
+            if Path(r["to"]).exists() and not Path(r["from"]).exists():
+                shutil.move(r["to"], r["from"])
+                back += 1
+        except Exception:
+            continue
+    return {"ok": True, "moved_back": back, "backup": backup}
+
+
 TOOLS = [
     {"type": "function", "function": {
         "name": "power_action",
@@ -180,9 +222,14 @@ TOOLS = [
         "description": "Delete temporary files (%TEMP%) and empty the Recycle Bin. Without confirm=true it only reports "
                        "how much would be freed; ask the user, then call again with confirm=true.",
         "parameters": {"type": "object", "properties": {"confirm": {"type": "boolean"}}}}},
+    {"type": "function", "function": {
+        "name": "undo_organize",
+        "description": "Move the files back where organize_files took them from (uses the newest backup manifest, or "
+                       "the path returned by organize_files as backup).",
+        "parameters": {"type": "object", "properties": {"backup": {"type": "string"}}}}},
 ]
 FNS = {"power_action": power_action, "organize_files": organize_files, "find_files": find_files,
-       "jarvis_startup": jarvis_startup, "clean_temp": clean_temp}
+       "jarvis_startup": jarvis_startup, "clean_temp": clean_temp, "undo_organize": undo_organize}
 HINT = " For 关机/重启/睡眠 use power_action (confirm with the user first); 整理文件夹 use organize_files; 找文件 use find_files; 开机自启用 jarvis_startup."
 
 
