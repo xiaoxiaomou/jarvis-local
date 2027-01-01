@@ -69,31 +69,45 @@
   };
 })();
 
-/* ---------- 3. now-playing card (jarvis/plugins/music.py pushes {type:'music'}) ---------- */
+/* ---------- 3. now-playing card, DawnUI vinyl-scrub style (jarvis/plugins/music.py pushes {type:'music'}) ---------- */
 (function () {
-  let audio = null, card = null, el = {};
+  let audio = null, card = null, el = {}, dragging = false;
+  const fmt = s => { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   function ensure() {
     if (audio) return;
     audio = new Audio();
     audio.preload = 'auto';
+    audio.addEventListener('play', () => card.classList.add('playing'));
+    audio.addEventListener('pause', () => card.classList.remove('playing'));
+    audio.addEventListener('ended', () => { card.classList.remove('on', 'playing'); el.pp.textContent = '▶'; });
     audio.addEventListener('timeupdate', () => {
-      if (audio.duration > 0 && el.bar) el.bar.style.width = (audio.currentTime / audio.duration * 100).toFixed(1) + '%';
-      if (el.time && audio.duration > 0) el.time.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+      if (audio.duration > 0) {
+        if (!dragging) el.bar.style.width = (audio.currentTime / audio.duration * 100).toFixed(1) + '%';
+        el.time.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+      }
     });
-    audio.addEventListener('ended', () => card.classList.remove('on'));
     card = document.createElement('div');
     card.id = 'jvMusic';
-    card.innerHTML = '<img alt=""><div class="m"><b></b><span></span><div class="mbar"><i></i></div></div>' +
+    card.innerHTML = '<div class="disc" title="拖动进度条可以搓碟"><img alt=""></div>' +
+      '<div class="m"><b></b><span></span><div class="mbar"><i></i></div></div>' +
       '<em class="t"></em><button type="button" class="pp" aria-label="播放/暂停">⏸</button>' +
       '<button type="button" class="x" aria-label="停止">✕</button>';
     document.body.appendChild(card);
     el.img = card.querySelector('img'); el.title = card.querySelector('b'); el.artist = card.querySelector('span');
     el.bar = card.querySelector('.mbar i'); el.time = card.querySelector('.t');
     el.pp = card.querySelector('.pp'); el.x = card.querySelector('.x');
-    const fmt = s => { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-    window.__jvf = fmt;
+    const mbar = card.querySelector('.mbar');
+    const seekAt = ev => {
+      const r = mbar.getBoundingClientRect();
+      const k = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+      if (audio.duration > 0) { audio.currentTime = k * audio.duration; el.bar.style.width = (k * 100).toFixed(1) + '%'; }
+    };
+    mbar.addEventListener('pointerdown', ev => { dragging = true; try { mbar.setPointerCapture(ev.pointerId); } catch (_) {} seekAt(ev); });
+    mbar.addEventListener('pointermove', ev => { if (dragging) seekAt(ev); });
+    mbar.addEventListener('pointerup', () => { dragging = false; });
+    mbar.addEventListener('pointercancel', () => { dragging = false; });
     el.pp.addEventListener('click', () => { if (audio.paused) { audio.play(); el.pp.textContent = '⏸'; } else { audio.pause(); el.pp.textContent = '▶'; } });
-    el.x.addEventListener('click', () => { audio.pause(); audio.currentTime = 0; card.classList.remove('on'); });
+    el.x.addEventListener('click', () => { audio.pause(); audio.currentTime = 0; card.classList.remove('on', 'playing'); });
   }
   window.jvMusic = function (m) {
     ensure();
@@ -108,7 +122,7 @@
       card.classList.add('on');
     } else if (a === 'pause') { audio.pause(); el.pp.textContent = '▶'; }
     else if (a === 'resume') { audio.play().catch(() => {}); el.pp.textContent = '⏸'; }
-    else if (a === 'stop') { audio.pause(); audio.currentTime = 0; card.classList.remove('on'); }
+    else if (a === 'stop') { audio.pause(); audio.currentTime = 0; card.classList.remove('on', 'playing'); el.pp.textContent = '▶'; }
   };
-  window.jvMusicStop = () => { if (audio) { audio.pause(); audio.currentTime = 0; } if (card) card.classList.remove('on'); };
+  window.jvMusicStop = () => { if (audio) { audio.pause(); audio.currentTime = 0; } if (card) card.classList.remove('on', 'playing'); };
 })();
