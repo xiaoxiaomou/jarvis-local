@@ -174,16 +174,41 @@ class Service:
             self.broadcast({"type": "state", "state": "listening"})
         elif name == "ack":
             self.say(ack_line(), interruptible=True, zh="在呢？" if models.LANG == "en" else "")
-        elif name in ("barge_in", "stop"):
+        elif name == "barge_in":
+            # duck instead of cutting: lower the voice, let the engine transcribe, and stop only if it
+            # really is a request (the idea from sh1ranY's Jarvis barge-in policy)
+            self.duck = 0.22
+            self.broadcast({"type": "state", "state": "listening"})
+            threading.Timer(1.8, self._unduck).start()
+        elif name == "stop":
+            self.duck = 1.0
             self.gen += 1; self.player.stop(); self.engine.set_speaking(False)
-            self.broadcast({"type": "state", "state": "listening" if name == "barge_in" else "idle"})
+            self.broadcast({"type": "state", "state": "idle"})
         elif name == "command":
+            self.duck = 1.0
             self.gen += 1; self.player.stop()      # cut a "Yes?" that is still playing
+            self._cmd_t0 = time.time()
             self.handle(data["text"])
         elif name in ("timeout", "rejected"):
+            self.duck = 1.0
             self.broadcast({"type": "state", "state": "idle"})
 
     # -- day plan ------------------------------------------------------
+    def _unduck(self):
+        """Put the volume back if the interruption turned out not to be a request."""
+        if getattr(self, "duck", 1.0) < 1.0 and self.engine.state != "listening":
+            if self.player.busy():
+                self.duck = 1.0
+
+    def _lat(self, kind, ms):
+        """Latency mark for the timing log (~/.jarvis/latency.log, one JSON per line)."""
+        try:
+            import json
+            with open(time.strftime(os.path.expanduser('~/.jarvis/latency.log')), 'a', encoding='utf-8') as f:
+                f.write(json.dumps({'t': time.strftime('%Y-%m-%d %H:%M:%S'), 'kind': kind, 'ms': round(ms)}) + '\n')
+        except Exception:
+            pass
+
     def schedule_msg(self):
         return {"type": "schedule", "day": schedule._day(), "items": schedule.load()["items"]}
 
@@ -463,8 +488,16 @@ class Service:
             self.broadcast({"type": "state", "state": "speaking"}); self.broadcast({"type": "jarvis", "text": text, "zh": zh})
             if text != ack_line():
                 memory.log_turn("jarvis", text, zh)
+            t0 = time.time()
+            if getattr(self, "_cmd_t0", None):
+                self._lat("reply_ms", (t0 - self._cmd_t0) * 1000)
+                self._cmd_t0 = None
+            first = None
             for chunk in self.speaker.synth(text):
                 if gen != self.gen: return
+                if first is None:
+                    first = time.time() - t0
+                    self._lat("tts_first_ms", first * 1000)
                 self.player.push(chunk)
             while self.player.busy() and gen == self.gen:
                 time.sleep(0.05)
@@ -479,6 +512,9 @@ class Service:
         """Speaker out and mic in share one callback, so the echo canceller always sees
         the reference and the microphone at a fixed offset."""
         out = self.player.take(frames)
+        d = getattr(self, "duck", 1.0)
+        if d < 1.0:
+            out = out * d
         outdata[:, 0] = out
         self.aec.playback(self.dec_ref(out))
         mic = indata[:, 0].astype(np.float32)
@@ -589,22 +625,29 @@ class Service:
             from ctypes import wintypes
             u = ctypes.windll.user32
             MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x1, 0x2, 0x4000
-            VK_J = 0x4A
+            VK_J, VK_H = 0x4A, 0x48
             if not u.RegisterHotKey(None, 0x4A4A, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_J):
                 log("hotkey: Ctrl+Alt+J is already taken")
                 return
+            hide_ok = u.RegisterHotKey(None, 0x4A4B, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_H)
         except Exception as e:
             log(f"hotkey: {e}")
             return
-        log("hotkey: Ctrl+Alt+J wakes Jarvis")
+        log("hotkey: Ctrl+Alt+J wakes Jarvis" + (", Ctrl+Alt+H hides / shows the window" if hide_ok else ""))
         msg = wintypes.MSG()
         while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0312:              # WM_HOTKEY
                 try:
+                    if msg.wParam == 0x4A4B:        # Ctrl+Alt+H: tuck the window away / bring it back
+                        h = u.FindWindowW(None, "Jarvis")
+                        if h:
+                            u.ShowWindow(h, 0 if u.IsWindowVisible(h) else 5)
+                            log("hotkey: hide window" if not u.IsWindowVisible(h) else "hotkey: show window")
+                        continue
                     self.engine._on_kws("hey-hotkey", time.time())
                     log("hotkey: wake")
                 except Exception as e:
-                    log(f"hotkey wake: {e}")
+                    log(f"hotkey: {e}")
 
     async def ws_main(self, host=None, port=None):
         host = host or os.environ.get("JARVIS_HOST", "127.0.0.1")

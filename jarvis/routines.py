@@ -16,6 +16,7 @@ ROUTINES = DATA / "routines.json"
 ALERTS = DATA / "alerts.json"
 STATE = DATA / "routines_state.json"
 WATCH = DATA / "repo_watch.json"
+FOCUS = DATA / "focus.json"
 UA = {"User-Agent": "Jarvis/2.0.4 (+routines)"}
 
 
@@ -153,6 +154,27 @@ def tick(service):
     changed = False
     now = time.strftime("%H:%M")
     today = _today()
+
+    # focus timer: stay quiet while it runs, say one line when it ends
+    fx = _load(FOCUS, None)
+    if fx and fx.get("until"):
+        if time.time() < fx["until"]:
+            return
+        try:
+            FOCUS.unlink()
+        except Exception:
+            pass
+        service.speak_alone("Focus time is over, take a break.", "专注时间到，休息一下。")
+        return
+
+    # morning confirmation list (每日确认，一天一次)
+    cf = _load(DATA / "confirm.json", None)
+    if cf and cf.get("items") and st["done"].get("confirm") != today and now >= "08:30":
+        lines = "；".join(str(i.get("text", "")) for i in cf["items"][:5])
+        zh = f"今天有几件事想跟你确认：{lines}"
+        if service.speak_alone(zh, zh):
+            st["done"]["confirm"] = today
+            changed = True
 
     # daily lines
     for r in _load(ROUTINES, []):

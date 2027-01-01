@@ -62,6 +62,7 @@ function sysUpdate(m) {
   const net = $('#net'); if (net.previousSibling) net.previousSibling.textContent = '';
   net.textContent = '↓' + rate(m.down) + ' ↑' + rate(m.up);
   if (m.battery != null) { $('#batBox').hidden = false; set('#bat', m.battery + '%' + (m.charging ? '⚡' : ''), !m.charging && m.battery <= 15); }
+  if (m.gpu != null) { $('#gpuBox').hidden = false; set('#gpu', m.gpu + '%', m.gpu >= 95); }
 }
 const WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function tick() {

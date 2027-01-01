@@ -10,6 +10,20 @@ except ImportError:          # older installs: the HUD simply keeps its placehol
 _last = {"t": 0.0, "sent": 0, "recv": 0}
 
 
+def gpu():
+    """NVIDIA GPU load and memory, when nvidia-smi is on this PC; None otherwise."""
+    try:
+        import subprocess
+        r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
+        if r.returncode == 0 and r.stdout.strip():
+            a = r.stdout.strip().splitlines()[0].split(",")
+            return {"load": int(a[0]), "mem_mb": int(a[1]), "mem_total": int(a[2])}
+    except Exception:
+        pass
+    return None
+
+
 def sample():
     """CPU %, memory %, network up/down in bytes per second, disk free %, battery."""
     if not psutil:
@@ -29,6 +43,10 @@ def sample():
             out["battery"], out["charging"] = round(b.percent), bool(b.power_plugged)
     except Exception:
         pass
+    g = gpu()
+    if g:
+        out["gpu"] = g["load"]
+        out["gpu_mem"] = round(g["mem_mb"] / max(1, g["mem_total"]) * 100)
     return out
 
 
