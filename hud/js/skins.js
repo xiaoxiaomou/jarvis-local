@@ -118,7 +118,8 @@ const SKINS = [
   skMake('nebula', '星云', 'NEBULA SPIDER', '159,212,255', '255,180,143', '3,5,12', 'nebula'),
   skMake('weave', '织造', 'HEAVENLY LOOM', '156,208,255', '255,185,138', '4,6,10', 'works'),
   skMake('lorenz', '洛伦兹', 'LORENZ ATTRACTOR', '255,166,86', '120,220,255', '5,6,10', 'lorenz'),
-  skMake('hopf', '霍普夫', 'HOPF FIBRATION', '150,210,255', '255,190,120', '4,6,11', 'hopf')
+  skMake('hopf', '霍普夫', 'HOPF FIBRATION', '150,210,255', '255,190,120', '4,6,11', 'hopf'),
+  skMake('calabi', '卡拉比丘', 'CALABI-YAU', '255,178,96', '120,200,255', '5,5,10', 'calabi')
 ];
 /* a full role set from a main hue, a second hue and a background (for the skins whose look is mostly their own core) */
 function skMake(id, name, en, pri, acc, bg, coreKind) {

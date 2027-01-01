@@ -31,7 +31,7 @@ function applySkin(id, now) {
   skinPickSync();
 }
 /* skins whose centre is still the embedded original stay out of the rotation and picker until they are rewritten */
-const SK_DONE = ['forge', 'neural', 'nebula', 'ion', 'works', 'factory', 'spider', 'ops', 'lorenz', 'hopf'];
+const SK_DONE = ['forge', 'neural', 'nebula', 'ion', 'works', 'factory', 'spider', 'ops', 'lorenz', 'hopf', 'calabi'];
 const skReady = sk => !sk.coreKind || SK_DONE.includes(sk.coreKind);
 function skinNext(dir = 1) { const L = SKINS.filter(skReady); const i = L.findIndex(k => k.id === SK.id); const sk = L[(i + dir + L.length) % L.length]; applySkin(sk.id); skinToast(sk); }
 function skinToast(sk) { let el = $('#skinToast'); if (!el) { el = Object.assign(document.createElement('div'), { id: 'skinToast' }); document.body.appendChild(el); }
