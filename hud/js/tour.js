@@ -76,3 +76,26 @@ window.tourToggle = tourToggle;
 tourBtn.addEventListener('click', e => { e.stopPropagation(); tourToggle(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && touring) { touring.stop = true; tourShow(); } }, true);
 tourShow();
+
+/* 设置（右上角菜单）里的开关：显示 / 隐藏「自动演示」按钮，选择被记住 */
+(function tourVisibility() {
+  const pop = document.querySelector('#menuPop');
+  if (!pop) return;
+  const row = document.createElement('button');
+  row.type = 'button'; row.id = 'btnTourVis';
+  let on = true;
+  try { on = localStorage.getItem('jarvis.tourBtn') !== '0'; } catch (_) {}
+  const apply = () => {
+    liveCtl.style.display = on ? '' : 'none';
+    row.setAttribute('aria-pressed', on ? 'true' : 'false');
+    row.innerHTML = '自动演示按钮<b>' + (on ? '显示' : '隐藏') + '</b>';
+  };
+  apply();
+  row.addEventListener('click', e => {
+    e.stopPropagation();
+    on = !on;
+    try { localStorage.setItem('jarvis.tourBtn', on ? '1' : '0'); } catch (_) {}
+    apply();
+  });
+  pop.appendChild(row);
+})();
