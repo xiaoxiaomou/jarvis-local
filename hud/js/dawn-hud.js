@@ -68,3 +68,47 @@
     return t;
   };
 })();
+
+/* ---------- 3. now-playing card (jarvis/plugins/music.py pushes {type:'music'}) ---------- */
+(function () {
+  let audio = null, card = null, el = {};
+  function ensure() {
+    if (audio) return;
+    audio = new Audio();
+    audio.preload = 'auto';
+    audio.addEventListener('timeupdate', () => {
+      if (audio.duration > 0 && el.bar) el.bar.style.width = (audio.currentTime / audio.duration * 100).toFixed(1) + '%';
+      if (el.time && audio.duration > 0) el.time.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+    });
+    audio.addEventListener('ended', () => card.classList.remove('on'));
+    card = document.createElement('div');
+    card.id = 'jvMusic';
+    card.innerHTML = '<img alt=""><div class="m"><b></b><span></span><div class="mbar"><i></i></div></div>' +
+      '<em class="t"></em><button type="button" class="pp" aria-label="播放/暂停">⏸</button>' +
+      '<button type="button" class="x" aria-label="停止">✕</button>';
+    document.body.appendChild(card);
+    el.img = card.querySelector('img'); el.title = card.querySelector('b'); el.artist = card.querySelector('span');
+    el.bar = card.querySelector('.mbar i'); el.time = card.querySelector('.t');
+    el.pp = card.querySelector('.pp'); el.x = card.querySelector('.x');
+    const fmt = s => { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    window.__jvf = fmt;
+    el.pp.addEventListener('click', () => { if (audio.paused) { audio.play(); el.pp.textContent = '⏸'; } else { audio.pause(); el.pp.textContent = '▶'; } });
+    el.x.addEventListener('click', () => { audio.pause(); audio.currentTime = 0; card.classList.remove('on'); });
+  }
+  window.jvMusic = function (m) {
+    ensure();
+    const a = m.action || 'play';
+    if (a === 'play') {
+      if (m.url) audio.src = m.url; else if (m.file) audio.src = 'file:///' + String(m.file).replace(/\\/g, '/');
+      audio.play().catch(() => {});
+      el.title.textContent = m.title || ''; el.artist.textContent = m.artist || '';
+      if (m.cover) { el.img.src = m.cover; el.img.style.display = ''; } else { el.img.style.display = 'none'; }
+      el.bar.style.width = '0%'; el.time.textContent = '';
+      el.pp.textContent = '⏸';
+      card.classList.add('on');
+    } else if (a === 'pause') { audio.pause(); el.pp.textContent = '▶'; }
+    else if (a === 'resume') { audio.play().catch(() => {}); el.pp.textContent = '⏸'; }
+    else if (a === 'stop') { audio.pause(); audio.currentTime = 0; card.classList.remove('on'); }
+  };
+  window.jvMusicStop = () => { if (audio) { audio.pause(); audio.currentTime = 0; } if (card) card.classList.remove('on'); };
+})();
