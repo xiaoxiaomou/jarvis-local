@@ -115,7 +115,7 @@ class Service:
         from . import voiceprint
         if voiceprint.VP.available():
             self.engine.voice = voiceprint.VP          # answer only the user's voice
-        voiceprint.ENROLL = lambda: threading.Thread(target=self.start_enroll, daemon=True).start()
+        voiceprint.ENROLL = lambda name="": threading.Thread(target=self.start_enroll, args=(name,), daemon=True).start()
         self.gen = 0                    # bumps on every interrupt so stale replies are dropped
         self.greeted, self.reminded, self.trip_shown = False, set(), None
         tools.bind(ui=self.broadcast, say_alone=self.speak_alone, narrate=self.narrate, gen=lambda: self.gen)
@@ -445,7 +445,7 @@ class Service:
         finally:
             self._night_busy = False
 
-    def start_enroll(self):
+    def start_enroll(self, name=""):
         """Voiceprint enrolment: once Jarvis has finished asking, show the lines and record each one read."""
         from . import voiceprint
         time.sleep(0.5)
@@ -454,10 +454,10 @@ class Service:
                 break
             time.sleep(0.1)
         time.sleep(0.4)
-        r = voiceprint.VP.start_enroll()
+        r = voiceprint.VP.start_enroll(name)
         self.engine.voice = voiceprint.VP
         self.broadcast({"type": "enroll", "start": True, **r, "got": 0, "need": len(voiceprint.LINES)})
-        log("voiceprint enrolment started")
+        log(f"voiceprint enrolment started for {name or 'owner'}")
         t0, got = time.time(), 0
         while voiceprint.VP.enrolling:              # give up after a minute and a half of nothing new
             time.sleep(0.5)
@@ -469,7 +469,8 @@ class Service:
                 self.say(f"I didn't catch enough, {N()}. We can try again whenever you like.", zh="我没听清几句，随时可以再录一次。")
                 return
         if voiceprint.VP.profile and voiceprint.VP.profile.get("created", "") >= time.strftime("%Y-%m-%d"):
-            self.say(f"Thank you, {N()}. I know your voice now, and I'll ignore anyone else.", zh="谢谢。我记住你的声音了，别的声音我都会忽略。")
+            who = voiceprint.VP.pending_name or "主人"
+            self.say(f"Thank you. I know the voice of {who} now.", zh=f"谢谢，{who}的声音我记住了。")
 
     def narrate(self, en, zh=""):
         """A line the hologram demo speaks at its own moment: after whatever Jarvis is saying now."""

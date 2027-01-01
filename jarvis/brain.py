@@ -78,6 +78,14 @@ def _answer(text: str, spoken: bool = True) -> str:
     schemas, run, hints, force_tool = tools.collect(text)
     now = datetime.now().strftime("%A %Y-%m-%d %H:%M")
     system = system_prompt() + f" It is now {now}. Your language model is {model}; say so if asked." + hints
+    try:                                       # 声纹: tell the model who is talking
+        from . import voiceprint as _vp
+        sp = _vp.VP.last
+        if sp and sp.get("name"):
+            system += (f" The person talking now is {sp['name']}"
+                       + (" (the admin, the owner of Jarvis)." if sp.get("admin") else " (a family member, not the admin)."))
+    except Exception:
+        pass
     msgs = [{"role": "system", "content": system}, *HISTORY, {"role": "user", "content": text}]
     try:
         for turn in range(4):                     # model may call a tool, see the result, then answer
