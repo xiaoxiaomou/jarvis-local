@@ -61,6 +61,10 @@ def organize_files(folder="", confirm=False):
     root = Path(folder).expanduser() if folder else _downloads()
     if not root.is_dir():
         return {"ok": False, "error": f"not a folder: {root}"}
+    from .. import guard
+    g = guard.check(str(root), "write")
+    if not g["ok"]:
+        return {"ok": False, "error": f"blocked by the permission guard: {g['reason']}"}
     plan = []
     for p in root.iterdir():
         if not p.is_file():

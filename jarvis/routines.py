@@ -254,5 +254,20 @@ def tick(service):
             pass
         changed = True
 
+    # inbox: files that landed in ~/.jarvis/uploads (phone / LAN uploads) — one line per batch
+    try:
+        up = DATA / "uploads"
+        if up.is_dir():
+            names = sorted(q.name for q in up.iterdir() if q.is_file())
+            seen = st.setdefault("uploads", [])
+            new_names = [n for n in names if n not in seen]
+            if new_names:
+                msg = f"收到 {len(new_names)} 个新文件：{'、'.join(new_names[:3])}" + (" 等" if len(new_names) > 3 else "")
+                service.speak_alone(msg, msg)
+                st["uploads"] = names[-200:]
+                changed = True
+    except Exception:
+        pass
+
     if changed:
         _save(STATE, st)
