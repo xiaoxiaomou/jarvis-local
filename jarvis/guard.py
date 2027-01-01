@@ -70,6 +70,33 @@ def assess(tool=""):
     return "auto"
 
 
+# 只有管理员（voiceprint 里的 admin）能用的能力
+ADMIN_ONLY = {"power_action", "clean_temp", "jarvis_startup", "auto_lock", "suspend_process", "undo_organize"}
+ADMIN_ACTIONS = {"process_manager": {"kill"}, "coding_pause": set(), "coding_continue": set()}
+
+
+def needs_admin(tool, args=None):
+    """True when this tool call is one only the admin may make."""
+    if tool in ADMIN_ONLY:
+        return True
+    if tool in ADMIN_ACTIONS and isinstance(args, dict):
+        a = str(args.get("action") or "").lower()
+        return a in ADMIN_ACTIONS[tool] if ADMIN_ACTIONS[tool] else (tool == "process_manager" and a == "kill")
+    return False
+
+
+def is_admin():
+    """True unless voices are enrolled and the last speaker is somebody other than the admin."""
+    try:
+        from . import voiceprint as _vp
+        V = _vp.VP
+        if not V.users():
+            return True
+        return bool(V.last and V.last.get("admin"))
+    except Exception:
+        return True
+
+
 def guard_tool(action="check", path="", op="delete", tool=""):
     """Tool form: check a path before a delete or move, or read the auto / confirm policy."""
     if action in ("check", "verify"):

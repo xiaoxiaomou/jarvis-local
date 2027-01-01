@@ -106,7 +106,11 @@ def _answer(text: str, spoken: bool = True) -> str:
                 try:
                     args = json.loads(c["function"].get("arguments") or "{}")
                     fn = run.get(c["function"]["name"])
-                    if not _rate_ok():
+                    from . import guard as _guard
+                    if _guard.needs_admin(c["function"]["name"], args) and not _guard.is_admin():
+                        blocked = True
+                        result = {"ok": False, "error": "只有管理员（主人）才能做这个操作"}
+                    elif not _rate_ok():
                         blocked = True
                         result = {"ok": False, "error": f"工具调用太频繁（每分钟上限 {RATE_MAX} 次），稍等再试"}
                     else:
