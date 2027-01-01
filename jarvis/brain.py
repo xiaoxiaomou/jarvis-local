@@ -4,6 +4,7 @@
 The model, key and address live in ~/.jarvis/config.json (see config.py). Every ability the model can use
 comes from tools.collect(): built-in modules plus whatever plugins are switched on."""
 import json
+import os
 import re
 import urllib.request
 from datetime import datetime
@@ -93,13 +94,19 @@ def _answer(text: str, spoken: bool = True) -> str:
             msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
             for c in calls:
                 args = {}
+                blocked = False
                 try:
                     args = json.loads(c["function"].get("arguments") or "{}")
                     fn = run.get(c["function"]["name"])
-                    result = fn(**args) if fn else {"ok": False, "error": "unknown tool"}
+                    if not _rate_ok():
+                        blocked = True
+                        result = {"ok": False, "error": f"工具调用太频繁（每分钟上限 {RATE_MAX} 次），稍等再试"}
+                    else:
+                        result = fn(**args) if fn else {"ok": False, "error": "unknown tool"}
                 except Exception as e:
                     result = {"ok": False, "error": f"{type(e).__name__}: {e}"}
                 print(f"{c['function']['name']}: {args} -> {str(result)[:300]}", flush=True)
+                _audit(c["function"]["name"], args, result, blocked)
                 memory.log_work(c["function"]["name"], args, result)
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, ensure_ascii=False)})
         else:
@@ -110,6 +117,38 @@ def _answer(text: str, spoken: bool = True) -> str:
     HISTORY.extend([{"role": "user", "content": text}, {"role": "assistant", "content": reply}])
     del HISTORY[:-KEEP]
     return reply
+
+
+_calls = []          # timestamps of recent tool calls (rate limit window)
+RATE_MAX = int(os.environ.get("JARVIS_TOOL_RATE", "40"))       # calls per minute
+RATE_WIN = 60.0
+AUDIT = DATA / "audit.log" if "DATA" in globals() else None
+
+
+def _audit(tool, args, result, blocked=False):
+    """One JSON line per tool call: ~/.jarvis/audit.log (谁在什么时候让 Jarvis 做了什么)."""
+    try:
+        from .paths import DATA as _D
+        import time as _t
+        with open(_D / "audit.log", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": _t.strftime("%Y-%m-%d %H:%M:%S"), "tool": tool, "args": args,
+                                "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
+                                "blocked": bool(blocked), "result": json.dumps(result, ensure_ascii=False)[:200]},
+                               ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _rate_ok():
+    """True while the tool-call rate is under the per-minute cap."""
+    import time as _t
+    now = _t.time()
+    while _calls and now - _calls[0] > RATE_WIN:
+        _calls.pop(0)
+    if len(_calls) >= RATE_MAX:
+        return False
+    _calls.append(now)
+    return True
 
 
 def remember_said(text: str):
