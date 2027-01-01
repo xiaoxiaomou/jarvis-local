@@ -7,6 +7,7 @@
 Everything is announced through service.speak_alone(), so it never interrupts a conversation.
 """
 import json
+import os
 import time
 import urllib.request
 
@@ -266,6 +267,41 @@ def tick(service):
                 service.speak_alone(msg, msg)
                 st["uploads"] = names[-200:]
                 changed = True
+    except Exception:
+        pass
+
+    # nightly digest: once a day after 22:00, say what today held
+    if now >= "22:00" and st["done"].get("digest") != today:
+        try:
+            from . import memory as _mem
+            conv = _mem._rows(_mem.CONV, [today])
+            work = _mem._rows(_mem.WORK, [today])
+            if conv or work:
+                msg = f"今天记了 {len(conv)} 条对话和 {len(work)} 件事。"
+                if service.speak_alone(msg, msg):
+                    st["done"]["digest"] = today
+                    changed = True
+        except Exception:
+            pass
+
+    # new files in Downloads -> one line per batch (first run just records what is there)
+    try:
+        from pathlib import Path as _P
+        dl = _P(os.path.expanduser("~/Downloads"))
+        if dl.is_dir():
+            names = sorted(q.name for q in dl.iterdir()
+                           if q.is_file() and not q.name.endswith((".tmp", ".crdownload", ".part")))
+            seen = st.get("downloads")
+            if seen is None:
+                st["downloads"] = names[-200:]
+                changed = True
+            else:
+                fresh = [n for n in names if n not in seen]
+                if fresh:
+                    msg = f"下载文件夹里新增了 {len(fresh)} 个文件：{'、'.join(fresh[:3])}" + (" 等" if len(fresh) > 3 else "")
+                    service.speak_alone(msg, msg)
+                    st["downloads"] = names[-200:]
+                    changed = True
     except Exception:
         pass
 
