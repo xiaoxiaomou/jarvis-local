@@ -21,6 +21,9 @@ from .wake import split_wake, greet_wake
 WAKE_REMNANT = re.compile(r"^(?:(?:[嗨嘿海开哎诶]?[贾加嘉甲假佳哎诶]?[维为威卫伟][斯思丝司死])|(?:(?:hey|hi|okay|ok|a)[\s,]+)?(?:jarvis|javis|jarvas|jervis|jarves|travis|harvis|service)\b)[，,。.!\s]*", re.I)
 NAME_LIKE = re.compile(r"(?:jar|jer|ja|tra|dja|cha|har|gar)\s?v[aei]?[sz]\b", re.I)
 FILLER = re.compile(r"^(?:[嗯啊哦呃额唉哎嗷噢 ]{1,3}|(?:um+|uh+|hmm+|mm+|ah+|oh)(?:[ ,]+(?:um+|uh+|hmm+|mm+|ah+|oh))*)[。.!！?？]*$", re.I)
+# A spoken sentence that ends on one of these is not finished: park it and wait a little longer
+# (the semantic endpoint idea from sh1ranY/jarvis: a complete question commits fast, an unfinished one waits).
+DANGLING = re.compile(r"(?:然后|还有|而且|并且|但是|不过|因为|所以|就是|那个|这个|以及|或者|另外|比如|首先|接下来|呃|嗯|哎)[，,、]?[。.!！?？]*$|[，,、]$")
 STOP_WORDS = re.compile(r"^(?:停|停一下|停下|别说了|不用说了|闭嘴|好了|可以了|行了|算了|(?:okay|ok|alright)?[ ,]*(?:stop|wait|hold on|enough|that's enough|never mind|nevermind|cancel|shut up|be quiet|quiet|thanks|thank you|got it|okay|ok)(?:[ ,]+(?:jarvis|please|now|thanks|that's fine|it))*)[。.!！?？]*$", re.I)
 
 
@@ -50,6 +53,11 @@ class VoiceEngine:
         self.kw_strong = False
         self.wake_peak = 0.0
         self.vad_tail = vad_tail       # = the VAD's min_silence
+        self.base_silence = vad_tail    # normal end-of-turn silence
+        self.soft_silence = 1.45        # longer wait while a sentence looks unfinished
+        self._silence = vad_tail
+        self._pending = None           # text parked waiting for the rest of the sentence
+        self._pending_at = 0.0
         self.wake_trust = wake_trust   # acoustic score that wakes even if the transcript missed "Jarvis"
         self.verify_at = None
         self.held = None
@@ -137,6 +145,11 @@ class VoiceEngine:
             if t >= self.verify_at:
                 self._verify(t)
 
+        if self.state == "awake" and self._pending is not None and t - self._pending_at > 1.6:
+            txt, self._pending = self._pending, None
+            self._set_silence(self.base_silence)
+            print(f"endpoint: commit ({txt})", flush=True)
+            self._command(txt)
         if self.state == "awake" and self.wait_until and t > self.wait_until and not speaking_now:
             self._event("timeout", {})
             self._reset()
@@ -146,9 +159,21 @@ class VoiceEngine:
         self.log.append((round(self.now(), 2), name, data))
         self.emit(name, data)
 
+    def _set_silence(self, v):
+        """Change how much quiet ends a turn (the VAD's min_silence), keeping the timing maths in step."""
+        try:
+            if abs(self._silence - v) < 1e-3:
+                return
+            self.vad.config.silero_vad.min_silence_duration = v
+            self.vad_tail = self._silence = v
+        except Exception as ex:
+            print(f"endpoint: cannot set silence: {ex}", flush=True)
+
     def _reset(self):
         self.state = "standby"
         self.woke_at = self.wait_until = self.cut_from = self.verify_at = None
+        self._pending = None
+        self._set_silence(self.base_silence)
         self.follow = self.barged = self.pending_ack = False
         self.said = ""
         self.drop_before = None
@@ -303,6 +328,16 @@ class VoiceEngine:
                         self.pending_ack = False
                         self._event("ack", {})
                     return
+                if self._pending is not None:
+                    cmd = self._pending + cmd          # the earlier half of the sentence, parked below
+                    self._pending = None
+                if DANGLING.search(cmd):
+                    self._pending, self._pending_at = cmd, t
+                    self._set_silence(self.soft_silence)
+                    self.wait_until = t + self.follow_window
+                    print(f"endpoint: unfinished, waiting ({cmd})", flush=True)
+                    return
+                self._set_silence(self.base_silence)
                 if not holds_wake and not self.barged and self._is_echo(cmd):
                     print("ignored (own echo):", cmd, flush=True)
                     return
