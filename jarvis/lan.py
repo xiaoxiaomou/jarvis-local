@@ -49,12 +49,50 @@ def _ws_path(ws):
     return getattr(ws, "path", "") or ""
 
 
+def _ws_headers(ws):
+    for attr in ("request", "request_headers"):
+        try:
+            h = getattr(ws, attr, None)
+            if h is None:
+                continue
+            h = getattr(h, "headers", h)
+            if h:
+                return h
+        except Exception:
+            pass
+    return {}
+
+
+def origin_ok(origin, host_header):
+    """A browser must not be able to open a socket to us from a page it is not serving.
+    No Origin (a CLI, the desktop window) or a null/file origin is fine; otherwise the origin
+    has to be the same host as the request's Host header."""
+    o = (origin or "").strip()
+    if not o or o == "null" or o.startswith("file:"):
+        return True
+    try:
+        oh = urllib.parse.urlsplit(o).hostname or ""
+    except Exception:
+        return False
+    hh = (host_header or "").split(":")[0].strip().lower()
+    return bool(oh) and oh.lower() == hh
+
+
 def allow_ws(ws):
-    """True for loopback clients, or for a LAN client that carries the token."""
+    """True for loopback clients, or for a LAN client that carries the token; a cross-origin browser
+    page is always refused (CSWSH guard)."""
     try:
         peer = (getattr(ws, "remote_address", None) or ("", 0))[0]
     except Exception:
         peer = ""
+    hdrs = _ws_headers(ws)
+    try:
+        origin = hdrs.get("Origin") or hdrs.get("origin") or ""
+        host = hdrs.get("Host") or hdrs.get("host") or ""
+    except Exception:
+        origin = host = ""
+    if not origin_ok(origin, host):
+        return False
     if peer in _loopback:
         return True
     t = token(False)
@@ -74,10 +112,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    MAX_UPLOAD = int(os.environ.get("JARVIS_UPLOAD_MAX_MB", "200")) * 1024 * 1024
+
     def _authorised(self):
         t = token(False)
         if not t:
             return False
+        if not origin_ok(self.headers.get("Origin", ""), self.headers.get("Host", "")):
+            return False
+        if (self.headers.get("X-Jarvis-Token") or "").strip() == t:
+            return True
         parsed = urllib.parse.urlsplit(self.path)
         self._query = parsed.query
         q = urllib.parse.parse_qs(parsed.query)
@@ -125,6 +169,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except Exception:
             n = 0
+        if n > self.MAX_UPLOAD:
+            self.send_response(413)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         up = DATA / "uploads"
         up.mkdir(parents=True, exist_ok=True)
         target = up / name
